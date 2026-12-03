@@ -105,6 +105,21 @@
   footer b{color:var(--ink)}
   .kbd{border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; padding:0 .35rem; font-size:.85em; background:var(--bg)}
   .note{margin-top:10px; padding:.55rem .75rem; border-radius:10px; background:var(--goldbg); border:1px solid var(--gold); font-size:.88rem}
+  .score{margin-top:14px; background:#0b0b14; color:#fff; border-radius:14px; padding:12px 14px}
+  .sc-h{text-align:center; color:#F28C28; font-weight:800; letter-spacing:.12em; font-size:.85rem}
+  .sc-row{display:flex; align-items:center; justify-content:center; gap:14px; margin-top:6px}
+  .sc-side{display:flex; flex-direction:column; align-items:center; gap:6px; flex:1; max-width:220px}
+  .sc-name{color:#D9D2C8; font-weight:700}
+  .sc-num{font-size:3.4rem; font-weight:800; line-height:1; background:#1E1A24; border:1px solid #3A3440; border-radius:12px; width:100%; text-align:center; padding:10px 0; font-variant-numeric:tabular-nums; transition:transform .15s}
+  .sc-num.bump{transform:scale(1.12)}
+  .sc-colon{font-size:2.4rem; font-weight:800; padding-top:8px}
+  .sc-btn{width:100%; justify-content:center; background:#1E1A24; color:#fff; border-color:#3A3440}
+  .sc-btn:hover{border-color:#F28C28}
+  .sc-foot{display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-top:10px; color:#B3AAA0; font-size:.8rem}
+  .sc-foot .kbd{background:#1E1A24; border-color:#3A3440; color:#fff}
+  .sc-link{all:unset; cursor:pointer; color:#F28C28; font-weight:700}
+  .sc-link:focus-visible{outline:2px solid #F28C28}
+  @media (prefers-reduced-motion: reduce){.sc-num{transition:none}}
   .themebtn{min-height:36px; padding:.3rem .6rem; font-size:.85rem}
 </style>
 </head>
@@ -203,6 +218,15 @@
           <button class="btn" id="speakBtn" disabled>🔊 Read it aloud</button>
         </div>
         <div class="status" id="asrStatus"></div>
+        <div class="score" id="score" aria-label="Scoreboard">
+          <div class="sc-h">SCOREBOARD</div>
+          <div class="sc-row">
+            <div class="sc-side"><div class="sc-name">Whisper</div><div class="sc-num" id="scW" aria-live="polite">0</div><button class="btn sc-btn" id="addW">+1 Whisper</button></div>
+            <div class="sc-colon">:</div>
+            <div class="sc-side"><div class="sc-name">Class</div><div class="sc-num" id="scC" aria-live="polite">0</div><button class="btn sc-btn" id="addC">+1 Class</button></div>
+          </div>
+          <div class="sc-foot"><span>Class scores when the text has a mistake · keys <span class="kbd">W</span> <span class="kbd">C</span></span><span><button class="sc-link" id="undoSc">Undo</button> · <button class="sc-link" id="resetSc">Reset</button></span></div>
+        </div>
       </div>
     </div>
 
@@ -554,6 +578,28 @@ function lightPipe(stage) {
 }
 $('task').onchange = () => lightPipe(null);
 lightPipe(null);
+
+/* scoreboard */
+const score = { w: 0, c: 0, hist: [] };
+try { const saved = JSON.parse(localStorage.getItem('speechlab-score') || 'null'); if (saved) Object.assign(score, saved); } catch (e) {}
+function showScore(bump) {
+  $('scW').textContent = score.w; $('scC').textContent = score.c;
+  if (bump) { const el = $(bump === 'w' ? 'scW' : 'scC'); el.classList.add('bump'); setTimeout(() => el.classList.remove('bump'), 160); }
+  try { localStorage.setItem('speechlab-score', JSON.stringify(score)); } catch (e) {}
+}
+function addPoint(k) { score[k]++; score.hist.push(k); showScore(k); }
+$('addW').onclick = () => addPoint('w');
+$('addC').onclick = () => addPoint('c');
+$('undoSc').onclick = () => { const k = score.hist.pop(); if (k) { score[k] = Math.max(0, score[k] - 1); showScore(); } };
+$('resetSc').onclick = () => { if (score.w + score.c === 0) return; score.w = 0; score.c = 0; score.hist = []; showScore(); };
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
+  if (e.key === 'w' || e.key === 'W') addPoint('w');
+  else if (e.key === 'c' || e.key === 'C') addPoint('c');
+});
+showScore();
 
 /* challenge cards */
 const PROMPTS = [
