@@ -104,6 +104,7 @@
   footer{margin-top:22px; color:var(--mut); font-size:.85rem; line-height:1.5}
   footer b{color:var(--ink)}
   .kbd{border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; padding:0 .35rem; font-size:.85em; background:var(--bg)}
+  .note{margin-top:10px; padding:.55rem .75rem; border-radius:10px; background:var(--goldbg); border:1px solid var(--gold); font-size:.88rem}
   .themebtn{min-height:36px; padding:.3rem .6rem; font-size:.85rem}
 </style>
 </head>
@@ -155,7 +156,7 @@
               <select id="model">
                 <option value="Xenova/whisper-tiny">Whisper tiny · 40 MB · fastest</option>
                 <option value="Xenova/whisper-base" selected>Whisper base · 80 MB</option>
-                <option value="Xenova/whisper-small">Whisper small · 250 MB · better German</option>
+                <option value="Xenova/whisper-small" id="smallOpt">Whisper small · 250 MB · better German</option>
                 <option value="onnx-community/whisper-large-v3-turbo" id="turboOpt" disabled>Whisper turbo · 600 MB · needs WebGPU</option>
               </select>
             </label>
@@ -178,6 +179,7 @@
             <span class="status" id="modelStatus">Not loaded yet.</span>
           </div>
           <div class="prog" id="prog"><i></i></div>
+          <div class="note" id="phoneNote" hidden>📱 Phone mode: Whisper tiny only, so your phone doesn’t run out of memory. The bigger models run on the lecturer’s laptop.</div>
         </div>
 
         <div class="card" style="margin-top:12px">
@@ -188,7 +190,7 @@
             <label class="btn" for="file">📁 Upload audio</label>
             <input type="file" id="file" accept="audio/*,video/*" hidden>
           </div>
-          <div class="status">Max 30 s per recording · <span class="kbd">Space</span> starts / stops</div>
+          <div class="status">Max 30 s per recording<span id="kbdHint"> · <span class="kbd">Space</span> starts / stops</span></div>
           <audio id="player" controls hidden></audio>
         </div>
       </div>
@@ -225,13 +227,16 @@
 
   <footer>
     <b>Privacy.</b> Your recordings are processed by this page on your own device. Nothing is uploaded or saved. The only download is the model itself, from Hugging Face; your browser keeps a copy so the next visit is quicker. Read-aloud uses your device’s built-in voices.<br>
-    <b>Works best</b> in Chrome or Edge on a laptop. Phones work with Whisper tiny or base. Built for <i>Language and Technology: Exploring Machine Translation</i>, University of Koblenz.
+    <b>Works best</b> in Chrome or Edge on a laptop. Phones use Whisper tiny; the live spectrogram works on any phone. Built for <i>Language and Technology: Exploring Machine Translation</i>, University of Koblenz.
   </footer>
 </div>
 
 <script>
 const TJS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
 const $ = (id) => document.getElementById(id);
+const UA = navigator.userAgent || '';
+const PHONE = !!((navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPod|Mobile/i.test(UA) || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820));
+const DPR = Math.min(window.devicePixelRatio || 1, PHONE ? 1.5 : 2);
 
 /* ---------- theme ---------- */
 $('themeBtn').onclick = () => {
@@ -254,7 +259,7 @@ for (let i = 0; i < 256; i++) {
 }
 let actx, analyser, micStream, rowBin, freqBytes, timeData, frozen = false, running = false, col;
 function sizeCanvases() {
-  const d = window.devicePixelRatio || 1;
+  const d = DPR;
   for (const c of [spec, wave]) { const w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
   sctx.fillStyle = '#0b0b14'; sctx.fillRect(0, 0, spec.width, spec.height);
   buildRowMap(); drawAxis();
@@ -264,7 +269,7 @@ function buildRowMap() {
   const H = spec.height, binHz = actx.sampleRate / analyser.fftSize, mmax = mel(FMAX);
   rowBin = new Uint16Array(H);
   for (let y = 0; y < H; y++) { const f = imel(mmax * (H - 1 - y) / (H - 1)); rowBin[y] = Math.min(analyser.frequencyBinCount - 1, Math.round(f / binHz)); }
-  col = sctx.createImageData(2 * Math.max(1, Math.round(window.devicePixelRatio || 1)), H);
+  col = sctx.createImageData(2 * Math.max(1, Math.round(DPR)), H);
 }
 function drawAxis() {
   const yax = $('yax'); yax.innerHTML = ''; const mmax = mel(FMAX);
@@ -301,9 +306,11 @@ async function startMic() {
 $('micBtn').onclick = () => startMic().catch(() => {});
 $('freezeBtn').onclick = () => { frozen = !frozen; $('freezeBtn').textContent = frozen ? '▶ Continue' : '❚❚ Freeze'; };
 addEventListener('resize', () => { if (actx) sizeCanvases(); });
+let frameNo = 0;
 function draw() {
   requestAnimationFrame(draw);
   if (frozen || !analyser) return;
+  if (PHONE && (frameNo++ % 2)) return; // ~30 frames a second on phones
   const W = spec.width, H = spec.height, cw = col.width;
   analyser.getByteFrequencyData(freqBytes);
   sctx.drawImage(spec, cw, 0, W - cw, H, 0, 0, W - cw, H);
@@ -315,54 +322,120 @@ function draw() {
   sctx.putImageData(col, W - cw, 0);
   analyser.getFloatTimeDomainData(timeData);
   wctx.fillStyle = '#0b0b14'; wctx.fillRect(0, 0, wave.width, wave.height);
-  wctx.strokeStyle = '#F28C28'; wctx.lineWidth = Math.max(1.5, devicePixelRatio || 1); wctx.beginPath();
+  wctx.strokeStyle = '#F28C28'; wctx.lineWidth = Math.max(1.5, DPR); wctx.beginPath();
   for (let i = 0; i < timeData.length; i++) { const x = i / (timeData.length - 1) * wave.width, y = (0.5 - timeData[i] * 0.9) * wave.height; i ? wctx.lineTo(x, y) : wctx.moveTo(x, y); }
   wctx.stroke();
 }
 
 /* ---------- section 2: whisper ---------- */
-let tjs = null, asr = null, loadedId = null, loading = null, webgpuInfo = null, lastAudio = null, lastText = '';
+/* Whisper runs in a background worker, so the page (and the spectrogram) stays responsive while it thinks. */
+let loadedId = null, loading = null, webgpuInfo = null, lastAudio = null, lastText = '';
 const MAXREC = 30;
+const WORKER_SRC = `
+let tjs = null, asr = null, loadedId = null;
+self.onmessage = async (ev) => {
+  const m = ev.data;
+  try {
+    if (m.type === 'load') {
+      if (!tjs) tjs = await import(m.url);
+      if (asr && loadedId === m.id) { postMessage({ type: 'ready', id: m.id, rid: m.rid }); return; }
+      if (asr) { try { await asr.dispose(); } catch (e) {} asr = null; loadedId = null; }
+      asr = await tjs.pipeline('automatic-speech-recognition', m.id, { device: m.device, dtype: m.dtype,
+        progress_callback: (e) => {
+          if (e.status === 'progress_total') postMessage({ type: 'progress', rid: m.rid, progress: e.progress, loaded: e.loaded, total: e.total });
+          else if (e.status === 'ready') postMessage({ type: 'preparing', rid: m.rid });
+        } });
+      loadedId = m.id; postMessage({ type: 'ready', id: m.id, rid: m.rid });
+    } else if (m.type === 'run') {
+      const t = performance.now();
+      const r = await asr(m.audio, m.opts);
+      const text = (Array.isArray(r) ? r.map((x) => x.text).join(' ') : (r.text || '')).trim();
+      postMessage({ type: 'result', rid: m.rid, text, secs: (performance.now() - t) / 1000 });
+    }
+  } catch (e) { postMessage({ type: 'error', rid: m.rid, message: String((e && e.message) || e) }); }
+};`;
+const engine = (() => {
+  let w = null, rid = 0; const pending = new Map();
+  function start() {
+    w = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
+    w.onmessage = (ev) => {
+      const m = ev.data, p = pending.get(m.rid); if (!p) return;
+      if (m.type === 'progress' || m.type === 'preparing') { p.onProgress && p.onProgress(m); return; }
+      pending.delete(m.rid);
+      m.type === 'error' ? p.reject(new Error(m.message)) : p.resolve(m);
+    };
+    w.onerror = (e) => { // the worker itself died (often: out of memory)
+      e.preventDefault && e.preventDefault();
+      for (const p of pending.values()) p.reject(new Error('worker crashed: ' + (e.message || 'out of memory?')));
+      pending.clear(); w.terminate(); w = null; loadedId = null;
+    };
+  }
+  function call(msg, onProgress, transfer) {
+    if (!w) start();
+    return new Promise((resolve, reject) => { const id = ++rid; pending.set(id, { resolve, reject, onProgress }); w.postMessage(Object.assign({ rid: id }, msg), transfer || []); });
+  }
+  return {
+    load: (id, device, dtype, onProgress) => call({ type: 'load', url: TJS_URL, id, device, dtype }, onProgress),
+    run: (audio, opts) => { const copy = audio.slice(); return call({ type: 'run', audio: copy, opts }, null, [copy.buffer]); },
+  };
+})();
 async function detectWebGPU() {
   if (webgpuInfo !== null) return webgpuInfo;
   webgpuInfo = false;
   try { if (navigator.gpu) { const a = await navigator.gpu.requestAdapter(); if (a) webgpuInfo = { f16: a.features.has('shader-f16') }; } } catch (e) {}
   return webgpuInfo;
 }
-detectWebGPU().then((g) => { if (g) { $('turboOpt').disabled = false; $('turboOpt').textContent = 'Whisper turbo · 600 MB · best'; } });
+if (PHONE) {
+  $('model').value = 'Xenova/whisper-tiny';
+  $('smallOpt').disabled = true; $('smallOpt').textContent = 'Whisper small · laptop only';
+  $('model').querySelector('option[value="Xenova/whisper-base"]').textContent = 'Whisper base · 80 MB · newer phones';
+  $('turboOpt').textContent = 'Whisper turbo · laptop only';
+  $('phoneNote').hidden = false;
+  $('kbdHint').hidden = true;
+} else {
+  detectWebGPU().then((g) => { if (g) { $('turboOpt').disabled = false; $('turboOpt').textContent = 'Whisper turbo · 600 MB · best'; } });
+}
+/* if the last model load killed the page, fall back to the smallest model */
+try {
+  const crashed = sessionStorage.getItem('speechlab-loading');
+  if (crashed) { sessionStorage.removeItem('speechlab-loading'); $('model').value = 'Xenova/whisper-tiny'; setTimeout(() => setModelStatus('The last model was too big for this device, so Whisper tiny is selected now.', true), 0); }
+} catch (e) {}
 function setModelStatus(t, err) { const s = $('modelStatus'); s.textContent = t; s.classList.toggle('err', !!err); }
+const modelName = () => $('model').selectedOptions[0].textContent.split('·')[0].trim();
 async function loadModel() {
   const id = $('model').value;
-  if (asr && loadedId === id) return asr;
+  if (loadedId === id) return;
   if (loading && loading.id === id) return loading.p;
   const p = (async () => {
     $('loadBtn').disabled = true; $('prog').style.display = 'block'; $('prog').firstElementChild.style.width = '0%';
+    try { sessionStorage.setItem('speechlab-loading', id); } catch (e) {}
     try {
-      if (!tjs) { setModelStatus('Loading the speech library…'); tjs = await import(TJS_URL); }
-      const g = await detectWebGPU();
+      setModelStatus('Loading the speech library…');
+      const g = PHONE ? false : await detectWebGPU();
       const big = id.includes('large');
-      const opts = big && g
-        ? { device: 'webgpu', dtype: { encoder_model: g.f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' } }
-        : { device: 'wasm', dtype: 'q8' };
-      opts.progress_callback = (e) => {
-        if (e.status === 'progress_total') { $('prog').firstElementChild.style.width = e.progress.toFixed(1) + '%'; setModelStatus(`Downloading model… ${(e.loaded / 1e6).toFixed(0)} of ${(e.total / 1e6).toFixed(0)} MB`); }
-        else if (e.status === 'ready') setModelStatus('Preparing…');
-      };
-      setModelStatus('Downloading model…');
-      if (asr && asr.dispose) { try { await asr.dispose(); } catch (e) {} }
-      asr = null;
-      const pipe = await tjs.pipeline('automatic-speech-recognition', id, opts);
-      asr = pipe; loadedId = id;
+      const device = big && g ? 'webgpu' : 'wasm';
+      const dtype = device === 'webgpu' ? { encoder_model: g.f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' } : 'q8';
+      loadedId = null;
+      await engine.load(id, device, dtype, (e) => {
+        if (e.type === 'progress') { $('prog').firstElementChild.style.width = e.progress.toFixed(1) + '%'; setModelStatus(`Downloading model… ${(e.loaded / 1e6).toFixed(0)} of ${(e.total / 1e6).toFixed(0)} MB`); }
+        else setModelStatus('Preparing…');
+      });
+      loadedId = id;
       $('prog').firstElementChild.style.width = '100%';
-      setModelStatus(`Ready: ${$('model').selectedOptions[0].textContent.split('·')[0].trim()} (${opts.device === 'webgpu' ? 'graphics chip' : 'processor'})`);
+      setModelStatus(`Ready: ${modelName()} (${device === 'webgpu' ? 'graphics chip' : 'processor'})`);
       setTimeout(() => { $('prog').style.display = 'none'; }, 800);
-      return asr;
     } catch (e) {
       console.error(e);
-      const net = /fetch|network|Failed to load|import/i.test(String(e && e.message));
-      setModelStatus(net ? 'Could not download the model. Check the internet connection (some networks block huggingface.co or jsdelivr.net).' : 'The model could not start on this device. Try a smaller model.', true);
+      const msg = String(e && e.message);
+      const net = /fetch|network|Failed to load|import|dynamically imported/i.test(msg);
+      const mem = /crash|memory|allocat|OOM|RangeError/i.test(msg);
+      setModelStatus(net ? 'Could not download the model. Check the internet connection (some networks block huggingface.co or jsdelivr.net).'
+        : mem ? 'This device ran out of memory. Pick a smaller model (Whisper tiny).' : 'The model could not start on this device. Try a smaller model.', true);
       $('prog').style.display = 'none'; throw e;
-    } finally { $('loadBtn').disabled = false; loading = null; }
+    } finally {
+      try { sessionStorage.removeItem('speechlab-loading'); } catch (e) {}
+      $('loadBtn').disabled = false; loading = null;
+    }
   })();
   loading = { id, p }; return p;
 }
@@ -383,7 +456,7 @@ async function toggleRec() {
   };
   rec.start(); t0 = performance.now(); $('recBtn').classList.add('on'); $('recLbl').textContent = 'Stop'; lightPipe('in');
   tick = setInterval(() => { const s = (performance.now() - t0) / 1000; $('timer').textContent = s.toFixed(1) + ' s'; if (s >= MAXREC) rec.stop(); }, 100);
-  loadModel().catch(() => {}); // start loading in parallel
+  if (!PHONE) loadModel().catch(() => {}); // laptops: start loading while you speak
 }
 $('recBtn').onclick = toggleRec;
 addEventListener('keydown', (e) => {
@@ -428,22 +501,23 @@ async function transcribe() {
   const out = $('out'); out.classList.add('empty'); out.textContent = 'Listening…'; $('meta').textContent = '';
   $('againBtn').disabled = true; $('speakBtn').disabled = true; lightPipe('asr');
   try {
-    if (!asr || loadedId !== $('model').value) { s.textContent = 'Waiting for the model…'; await loadModel(); }
+    if (loadedId !== $('model').value) { s.textContent = 'Waiting for the model…'; await loadModel(); }
     s.textContent = 'Recognising…';
     const lang = $('lang').value, task = $('task').value;
     const opts = { task, chunk_length_s: 30, stride_length_s: 5 };
     if (lang) opts.language = lang;
-    const a = performance.now();
-    const r = await asr(lastAudio, opts);
-    const secs = (performance.now() - a) / 1000;
-    lastText = (Array.isArray(r) ? r.map((x) => x.text).join(' ') : r.text || '').trim();
+    const r = await engine.run(lastAudio, opts);
+    const secs = r.secs;
+    lastText = r.text;
     out.classList.toggle('empty', !lastText); out.textContent = lastText || '(nothing recognised: try speaking louder or closer)';
     const dur = lastAudio.length / 16000;
-    $('meta').innerHTML = `<span>⏱ ${dur.toFixed(1)} s of audio in ${secs.toFixed(1)} s</span><span>🧠 ${$('model').selectedOptions[0].textContent.split('·')[0].trim()}</span><span>${task === 'translate' ? '🌐 translated to English' : '✍ transcribed'}</span>`;
+    $('meta').innerHTML = `<span>⏱ ${dur.toFixed(1)} s of audio in ${secs.toFixed(1)} s</span><span>🧠 ${modelName()}</span><span>${task === 'translate' ? '🌐 translated to English' : '✍ transcribed'}</span>`;
     s.textContent = ''; $('speakBtn').disabled = !lastText; lightPipe(task === 'translate' ? 'mt' : 'asr-done');
   } catch (e) {
     console.error(e); out.textContent = 'The words will appear here.';
-    if ($('modelStatus').classList.contains('err')) { s.textContent = 'No model, no words: see the message above.'; s.classList.add('err'); } else showErr('Something went wrong while recognising. Try again or pick a smaller model.');
+    if ($('modelStatus').classList.contains('err')) { s.textContent = 'No model, no words: see the message above.'; s.classList.add('err'); }
+    else if (/crash|memory/i.test(String(e && e.message))) showErr('This device ran out of memory. Pick Whisper tiny and try again.');
+    else showErr('Something went wrong while recognising. Try again or pick a smaller model.');
     lightPipe(null);
   } finally { $('againBtn').disabled = !lastAudio; }
 }
