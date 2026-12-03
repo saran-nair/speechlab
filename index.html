@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speech Lab</title>
+<meta name="description" content="See your voice and turn it into text. Speech recognition that runs entirely in your browser.">
+<style>
+  :root{
+    --red:#C61A27; --red-ink:#A3131F; --ink:#222222; --mut:#6E675E; --line:#E7DED4; --bg:#FFFFFF; --panel:#FAF7F4;
+    --soft:#FBE7E9; --gold:#C8911F; --goldbg:#FBF3E2; --teal:#2E7D86; --tealbg:#E8F3F4; --green:#1F7A43; --greenbg:#EAF4EE;
+    --canvas:#0b0b14; --shadow:0 1px 2px rgba(0,0,0,.05), 0 6px 20px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --ink:#F1ECE6; --mut:#B3AAA0; --line:#3A3430; --bg:#15120F; --panel:#1E1A17; --soft:#3A1A1D; --goldbg:#33291A; --tealbg:#182B2D; --greenbg:#17291F;
+      --shadow:none; --red-ink:#F0727B;
+    }
+  }
+  :root[data-theme="dark"]{
+    --ink:#F1ECE6; --mut:#B3AAA0; --line:#3A3430; --bg:#15120F; --panel:#1E1A17; --soft:#3A1A1D; --goldbg:#33291A; --tealbg:#182B2D; --greenbg:#17291F;
+    --shadow:none; --red-ink:#F0727B;
+  }
+  *{box-sizing:border-box}
+  html{font-family:Arial, Helvetica, sans-serif; color:var(--ink); background:var(--bg); font-size:17px}
+  body{margin:0; background:var(--bg)}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 16px 40px}
+  header{display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 0 10px; border-bottom:4px solid var(--red)}
+  header h1{margin:0; font-size:2rem; letter-spacing:-.01em}
+  header h1 span{color:var(--red)}
+  header p{margin:.2rem 0 0; color:var(--mut)}
+  .badge{display:inline-flex; align-items:center; gap:.45rem; border:1.5px solid var(--green); color:var(--green); background:var(--greenbg); border-radius:999px; padding:.35rem .8rem; font-size:.85rem; font-weight:700; white-space:nowrap}
+  .badge svg{width:16px; height:16px}
+  .warn{display:none; margin:14px 0 0; padding:.8rem 1rem; border-radius:10px; background:var(--soft); border:1.5px solid var(--red); font-weight:700}
+  section{margin-top:22px; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px; box-shadow:var(--shadow)}
+  .sh{display:flex; align-items:center; gap:12px; margin-bottom:12px}
+  .num{flex:0 0 auto; width:40px; height:40px; border-radius:50%; background:var(--red); color:#fff; font-weight:800; font-size:1.2rem; display:grid; place-items:center}
+  .sh h2{margin:0; font-size:1.35rem}
+  .sh p{margin:.1rem 0 0; color:var(--mut); font-size:.92rem}
+  button, select{font:inherit; color:inherit}
+  .btn{display:inline-flex; align-items:center; gap:.5rem; border:1.5px solid var(--line); background:var(--bg); border-radius:10px; padding:.55rem .95rem; font-weight:700; cursor:pointer; min-height:44px}
+  .btn:hover{border-color:var(--red)}
+  .btn:focus-visible, select:focus-visible{outline:3px solid var(--gold); outline-offset:2px}
+  .btn.primary{background:var(--red); border-color:var(--red); color:#fff}
+  .btn.primary:hover{background:var(--red-ink); border-color:var(--red-ink)}
+  .btn[disabled]{opacity:.45; cursor:not-allowed}
+  .btn.rec{background:var(--red); border-color:var(--red); color:#fff; font-size:1.1rem; padding:.7rem 1.3rem}
+  .btn.rec.on{animation:pulse 1.2s infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(198,26,39,.55)} 50%{box-shadow:0 0 0 10px rgba(198,26,39,0)}}
+  @media (prefers-reduced-motion: reduce){.btn.rec.on{animation:none; outline:3px solid var(--gold)}}
+  .dot{width:12px; height:12px; border-radius:50%; background:#fff}
+  .btn.rec.on .dot{border-radius:2px}
+  .row{display:flex; flex-wrap:wrap; gap:10px; align-items:center}
+  .grow{flex:1}
+  label.f{min-width:0; max-width:100%; display:flex; flex-direction:column; gap:4px; font-size:.8rem; color:var(--mut); font-weight:700; text-transform:uppercase; letter-spacing:.05em}
+  select{max-width:100%; min-width:0; border:1.5px solid var(--line); background:var(--bg); border-radius:10px; padding:.5rem .7rem; min-height:44px; font-size:1rem; text-transform:none; letter-spacing:0; font-weight:400}
+
+  /* spectrogram */
+  .specbox{position:relative; display:grid; grid-template-columns:54px 1fr; gap:0; background:var(--canvas); border-radius:12px; overflow:hidden}
+  .yax{position:relative; color:#cfc6bd; font-size:.75rem; border-right:1px solid #2a2530}
+  .yax span{position:absolute; right:6px; transform:translateY(50%)}
+  #spec{display:block; width:100%; height:300px}
+  #wave{display:block; width:100%; height:70px; background:var(--canvas); border-radius:10px; margin-top:8px}
+  .overlay{position:absolute; inset:0 0 0 54px; display:grid; place-items:center; color:#e9e3dc; text-align:center; pointer-events:none; font-size:1.05rem}
+  .overlay b{display:block; font-size:1.4rem; margin-bottom:.3rem; color:#fff}
+  .legend{display:flex; gap:14px; flex-wrap:wrap; color:var(--mut); font-size:.85rem; margin-top:8px; align-items:center}
+  .ramp{width:120px; height:10px; border-radius:5px; background:linear-gradient(90deg,#0b0b14,#3a0f2e,#C61A27,#F28C28,#FFE9A8)}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:12px}
+  .chip{border:1.5px dashed var(--line); background:var(--bg); border-radius:999px; padding:.4rem .8rem; font-size:.9rem}
+  .chip b{color:var(--red)}
+
+  /* asr */
+  .grid2{display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:16px}
+  @media (max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)} #spec{height:220px}}
+  .card{background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:14px}
+  .prog{height:10px; border-radius:5px; background:var(--line); overflow:hidden; margin-top:8px; display:none}
+  .prog i{display:block; height:100%; width:0; background:var(--red); transition:width .2s}
+  .status{min-width:0; flex:1 1 220px; font-size:.9rem; color:var(--mut); margin-top:6px; min-height:1.2em}
+  .status.err{color:var(--red-ink); font-weight:700}
+  .timer{font-variant-numeric:tabular-nums; font-weight:800; font-size:1.1rem; min-width:3.5em}
+  .out{min-height:120px; font-size:1.7rem; line-height:1.35; font-weight:700; padding:14px 16px; border-radius:12px; border:2px solid var(--line); background:var(--bg); word-wrap:break-word}
+  .out.empty{color:var(--mut); font-weight:400; font-size:1.1rem}
+  .meta{display:flex; gap:12px; flex-wrap:wrap; color:var(--mut); font-size:.9rem; margin-top:8px}
+  audio{width:100%; margin-top:10px}
+  .prompts{display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px}
+  .pc{all:unset; cursor:pointer; display:block; background:var(--bg); border:1px solid var(--line); border-left:6px solid var(--gold); border-radius:10px; padding:10px 12px}
+  .pc:hover, .pc:focus-visible{border-color:var(--gold); outline:none}
+  .pc .k{font-size:.72rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--mut)}
+  .pc .t{font-weight:700; margin-top:3px}
+  .pc.sel{background:var(--goldbg)}
+  .big{display:none; margin-top:12px; padding:14px 16px; border-radius:12px; background:var(--goldbg); border:1.5px solid var(--gold); font-size:1.5rem; font-weight:800}
+  .big small{display:block; font-size:.8rem; color:var(--mut); font-weight:700; text-transform:uppercase; letter-spacing:.06em; margin-bottom:4px}
+
+  /* pipeline */
+  .pipe{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .st{flex:1 1 150px; border:2px solid var(--line); background:var(--bg); border-radius:14px; padding:12px; text-align:center; transition:all .25s}
+  .st .ic{font-size:1.6rem}
+  .st .nm{font-weight:800; margin-top:4px}
+  .st .sb{font-size:.82rem; color:var(--mut)}
+  .st.on{border-color:var(--red); background:var(--soft); transform:translateY(-3px)}
+  .st.done{border-color:var(--green); background:var(--greenbg)}
+  .st.skip{opacity:.4}
+  .arr{color:var(--mut); font-size:1.5rem}
+  footer{margin-top:22px; color:var(--mut); font-size:.85rem; line-height:1.5}
+  footer b{color:var(--ink)}
+  .kbd{border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; padding:0 .35rem; font-size:.85em; background:var(--bg)}
+  .themebtn{min-height:36px; padding:.3rem .6rem; font-size:.85rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Speech <span>Lab</span></h1>
+      <p>See your voice, then let a machine write it down.</p>
+    </div>
+    <div class="row">
+      <span class="badge" title="Audio is processed on this device and never uploaded."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Audio stays on this device</span>
+      <button class="btn themebtn" id="themeBtn" aria-label="Switch light or dark theme"><svg width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
+    </div>
+  </header>
+  <div class="warn" id="httpsWarn">The microphone only works on a secure page (https:// or localhost). Open this page through its GitHub Pages address.</div>
+
+  <!-- 1 -->
+  <section aria-labelledby="h1">
+    <div class="sh"><div class="num">1</div><div><h2 id="h1">See your voice</h2><p>A live spectrogram: time runs left → right, pitch runs low → high, brightness = loudness.</p></div></div>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn primary" id="micBtn">🎙 Start microphone</button>
+      <button class="btn" id="freezeBtn" disabled>❚❚ Freeze</button>
+      <span class="grow"></span>
+      <span class="legend"><span>quiet</span><span class="ramp"></span><span>loud</span></span>
+    </div>
+    <div class="specbox">
+      <div class="yax" id="yax"></div>
+      <canvas id="spec" aria-label="Live spectrogram"></canvas>
+      <div class="overlay" id="specOverlay"><div><b>Press “Start microphone”</b>then make some sounds</div></div>
+    </div>
+    <canvas id="wave" aria-label="Live waveform"></canvas>
+    <div class="chips">
+      <span class="chip">Try <b>aaa → iii → uuu</b>: watch the bright bands move</span>
+      <span class="chip"><b>sss</b> vs <b>shh</b>: which one sits higher?</span>
+      <span class="chip"><b>Whistle</b>: one thin line</span>
+      <span class="chip">Say a <b>sentence</b>: where are the gaps between words?</span>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section aria-labelledby="h2">
+    <div class="sh"><div class="num">2</div><div><h2 id="h2">Turn it into text</h2><p>Whisper, a speech-recognition model, runs inside this page. The first load downloads it once.</p></div></div>
+    <div class="grid2">
+      <div>
+        <div class="card">
+          <div class="row">
+            <label class="f grow">Model
+              <select id="model">
+                <option value="Xenova/whisper-tiny">Whisper tiny · 40 MB · fastest</option>
+                <option value="Xenova/whisper-base" selected>Whisper base · 80 MB</option>
+                <option value="Xenova/whisper-small">Whisper small · 250 MB · better German</option>
+                <option value="onnx-community/whisper-large-v3-turbo" id="turboOpt" disabled>Whisper turbo · 600 MB · needs WebGPU</option>
+              </select>
+            </label>
+            <label class="f">Language
+              <select id="lang">
+                <option value="">Detect</option>
+                <option value="german">German</option>
+                <option value="english">English</option>
+              </select>
+            </label>
+            <label class="f">Task
+              <select id="task">
+                <option value="transcribe">Write it down</option>
+                <option value="translate">Translate → English</option>
+              </select>
+            </label>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button class="btn" id="loadBtn">⬇ Load model</button>
+            <span class="status" id="modelStatus">Not loaded yet.</span>
+          </div>
+          <div class="prog" id="prog"><i></i></div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <div class="row">
+            <button class="btn rec" id="recBtn"><span class="dot"></span><span id="recLbl">Record</span></button>
+            <span class="timer" id="timer">0.0 s</span>
+            <span class="grow"></span>
+            <label class="btn" for="file">📁 Upload audio</label>
+            <input type="file" id="file" accept="audio/*,video/*" hidden>
+          </div>
+          <div class="status">Max 30 s per recording · <span class="kbd">Space</span> starts / stops</div>
+          <audio id="player" controls hidden></audio>
+        </div>
+      </div>
+
+      <div>
+        <div class="out empty" id="out" aria-live="polite">The words will appear here.</div>
+        <div class="meta" id="meta"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="againBtn" disabled>↻ Run again</button>
+          <button class="btn" id="speakBtn" disabled>🔊 Read it aloud</button>
+        </div>
+        <div class="status" id="asrStatus"></div>
+      </div>
+    </div>
+
+    <h3 style="margin:18px 0 8px">Beat the machine: pick a challenge, then record it</h3>
+    <div class="prompts" id="prompts"></div>
+    <div class="big" id="big"></div>
+  </section>
+
+  <!-- 3 -->
+  <section aria-labelledby="h3">
+    <div class="sh"><div class="num">3</div><div><h2 id="h3">The speech translation pipeline</h2><p>Set the task to “Translate → English”, record some German, then press “Read it aloud”.</p></div></div>
+    <div class="pipe" id="pipe">
+      <div class="st" data-s="in"><div class="ic">🎙</div><div class="nm">Speech in</div><div class="sb">your voice → numbers</div></div>
+      <div class="arr">→</div>
+      <div class="st" data-s="asr"><div class="ic">👂</div><div class="nm">Recognise</div><div class="sb">ASR: sound → words</div></div>
+      <div class="arr">→</div>
+      <div class="st" data-s="mt"><div class="ic">🌐</div><div class="nm">Translate</div><div class="sb">here: done inside Whisper</div></div>
+      <div class="arr">→</div>
+      <div class="st" data-s="tts"><div class="ic">🔊</div><div class="nm">Speak</div><div class="sb">TTS: words → sound</div></div>
+    </div>
+  </section>
+
+  <footer>
+    <b>Privacy.</b> Your recordings are processed by this page on your own device. Nothing is uploaded or saved. The only download is the model itself, from Hugging Face; your browser keeps a copy so the next visit is quicker. Read-aloud uses your device’s built-in voices.<br>
+    <b>Works best</b> in Chrome or Edge on a laptop. Phones work with Whisper tiny or base. Built for <i>Language and Technology: Exploring Machine Translation</i>, University of Koblenz.
+  </footer>
+</div>
+
+<script>
+const TJS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
+const $ = (id) => document.getElementById(id);
+
+/* ---------- theme ---------- */
+$('themeBtn').onclick = () => {
+  const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  r.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('speechlab-theme', r.dataset.theme); } catch (e) {}
+};
+try { const t = localStorage.getItem('speechlab-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+if (!window.isSecureContext) $('httpsWarn').style.display = 'block';
+
+/* ---------- section 1: live spectrogram ---------- */
+const spec = $('spec'), wave = $('wave'), sctx = spec.getContext('2d'), wctx = wave.getContext('2d');
+const FMAX = 8000, mel = (f) => 2595 * Math.log10(1 + f / 700), imel = (m) => 700 * (10 ** (m / 2595) - 1);
+const STOPS = [[0, [11, 11, 20]], [0.3, [58, 15, 46]], [0.58, [198, 26, 39]], [0.8, [242, 140, 40]], [1, [255, 233, 168]]];
+const LUT = new Uint8ClampedArray(256 * 3);
+for (let i = 0; i < 256; i++) {
+  const v = i / 255; let k = 0; while (k < STOPS.length - 2 && v > STOPS[k + 1][0]) k++;
+  const [a, ca] = STOPS[k], [b, cb] = STOPS[k + 1], t = (v - a) / (b - a);
+  for (let c = 0; c < 3; c++) LUT[i * 3 + c] = ca[c] + (cb[c] - ca[c]) * t;
+}
+let actx, analyser, micStream, rowBin, freqBytes, timeData, frozen = false, running = false, col;
+function sizeCanvases() {
+  const d = window.devicePixelRatio || 1;
+  for (const c of [spec, wave]) { const w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
+  sctx.fillStyle = '#0b0b14'; sctx.fillRect(0, 0, spec.width, spec.height);
+  buildRowMap(); drawAxis();
+}
+function buildRowMap() {
+  if (!actx) return;
+  const H = spec.height, binHz = actx.sampleRate / analyser.fftSize, mmax = mel(FMAX);
+  rowBin = new Uint16Array(H);
+  for (let y = 0; y < H; y++) { const f = imel(mmax * (H - 1 - y) / (H - 1)); rowBin[y] = Math.min(analyser.frequencyBinCount - 1, Math.round(f / binHz)); }
+  col = sctx.createImageData(2 * Math.max(1, Math.round(window.devicePixelRatio || 1)), H);
+}
+function drawAxis() {
+  const yax = $('yax'); yax.innerHTML = ''; const mmax = mel(FMAX);
+  for (const [f, l] of [[250, '250 Hz'], [500, '500'], [1000, '1k'], [2000, '2k'], [4000, '4k'], [8000, '8k']]) {
+    const s = document.createElement('span'); s.textContent = l; s.style.bottom = (100 * mel(f) / mmax) + '%';
+    if (f === 8000) s.style.transform = 'translateY(100%)'; yax.appendChild(s);
+  }
+}
+drawAxis();
+async function ensureAudio() {
+  if (!actx) {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = actx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0;
+    analyser.minDecibels = -95; analyser.maxDecibels = -25;
+    freqBytes = new Uint8Array(analyser.frequencyBinCount); timeData = new Float32Array(analyser.fftSize);
+    sizeCanvases();
+  }
+  if (actx.state === 'suspended') await actx.resume();
+}
+async function startMic() {
+  if (micStream) return micStream;
+  await ensureAudio();
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    $('specOverlay').innerHTML = '<div><b>No microphone access</b>' + (window.isSecureContext ? 'Allow the microphone in the address bar, then try again.' : 'This page must be opened via https://') + '</div>';
+    throw e;
+  }
+  actx.createMediaStreamSource(micStream).connect(analyser);
+  $('specOverlay').style.display = 'none'; $('micBtn').textContent = '🎙 Microphone on'; $('micBtn').disabled = true; $('freezeBtn').disabled = false;
+  if (!running) { running = true; requestAnimationFrame(draw); }
+  return micStream;
+}
+$('micBtn').onclick = () => startMic().catch(() => {});
+$('freezeBtn').onclick = () => { frozen = !frozen; $('freezeBtn').textContent = frozen ? '▶ Continue' : '❚❚ Freeze'; };
+addEventListener('resize', () => { if (actx) sizeCanvases(); });
+function draw() {
+  requestAnimationFrame(draw);
+  if (frozen || !analyser) return;
+  const W = spec.width, H = spec.height, cw = col.width;
+  analyser.getByteFrequencyData(freqBytes);
+  sctx.drawImage(spec, cw, 0, W - cw, H, 0, 0, W - cw, H);
+  const d = col.data;
+  for (let y = 0; y < H; y++) {
+    const v = freqBytes[rowBin[y]] * 3;
+    for (let x = 0; x < cw; x++) { const o = (y * cw + x) * 4; d[o] = LUT[v]; d[o + 1] = LUT[v + 1]; d[o + 2] = LUT[v + 2]; d[o + 3] = 255; }
+  }
+  sctx.putImageData(col, W - cw, 0);
+  analyser.getFloatTimeDomainData(timeData);
+  wctx.fillStyle = '#0b0b14'; wctx.fillRect(0, 0, wave.width, wave.height);
+  wctx.strokeStyle = '#F28C28'; wctx.lineWidth = Math.max(1.5, devicePixelRatio || 1); wctx.beginPath();
+  for (let i = 0; i < timeData.length; i++) { const x = i / (timeData.length - 1) * wave.width, y = (0.5 - timeData[i] * 0.9) * wave.height; i ? wctx.lineTo(x, y) : wctx.moveTo(x, y); }
+  wctx.stroke();
+}
+
+/* ---------- section 2: whisper ---------- */
+let tjs = null, asr = null, loadedId = null, loading = null, webgpuInfo = null, lastAudio = null, lastText = '';
+const MAXREC = 30;
+async function detectWebGPU() {
+  if (webgpuInfo !== null) return webgpuInfo;
+  webgpuInfo = false;
+  try { if (navigator.gpu) { const a = await navigator.gpu.requestAdapter(); if (a) webgpuInfo = { f16: a.features.has('shader-f16') }; } } catch (e) {}
+  return webgpuInfo;
+}
+detectWebGPU().then((g) => { if (g) { $('turboOpt').disabled = false; $('turboOpt').textContent = 'Whisper turbo · 600 MB · best'; } });
+function setModelStatus(t, err) { const s = $('modelStatus'); s.textContent = t; s.classList.toggle('err', !!err); }
+async function loadModel() {
+  const id = $('model').value;
+  if (asr && loadedId === id) return asr;
+  if (loading && loading.id === id) return loading.p;
+  const p = (async () => {
+    $('loadBtn').disabled = true; $('prog').style.display = 'block'; $('prog').firstElementChild.style.width = '0%';
+    try {
+      if (!tjs) { setModelStatus('Loading the speech library…'); tjs = await import(TJS_URL); }
+      const g = await detectWebGPU();
+      const big = id.includes('large');
+      const opts = big && g
+        ? { device: 'webgpu', dtype: { encoder_model: g.f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' } }
+        : { device: 'wasm', dtype: 'q8' };
+      opts.progress_callback = (e) => {
+        if (e.status === 'progress_total') { $('prog').firstElementChild.style.width = e.progress.toFixed(1) + '%'; setModelStatus(`Downloading model… ${(e.loaded / 1e6).toFixed(0)} of ${(e.total / 1e6).toFixed(0)} MB`); }
+        else if (e.status === 'ready') setModelStatus('Preparing…');
+      };
+      setModelStatus('Downloading model…');
+      if (asr && asr.dispose) { try { await asr.dispose(); } catch (e) {} }
+      asr = null;
+      const pipe = await tjs.pipeline('automatic-speech-recognition', id, opts);
+      asr = pipe; loadedId = id;
+      $('prog').firstElementChild.style.width = '100%';
+      setModelStatus(`Ready: ${$('model').selectedOptions[0].textContent.split('·')[0].trim()} (${opts.device === 'webgpu' ? 'graphics chip' : 'processor'})`);
+      setTimeout(() => { $('prog').style.display = 'none'; }, 800);
+      return asr;
+    } catch (e) {
+      console.error(e);
+      const net = /fetch|network|Failed to load|import/i.test(String(e && e.message));
+      setModelStatus(net ? 'Could not download the model. Check the internet connection (some networks block huggingface.co or jsdelivr.net).' : 'The model could not start on this device. Try a smaller model.', true);
+      $('prog').style.display = 'none'; throw e;
+    } finally { $('loadBtn').disabled = false; loading = null; }
+  })();
+  loading = { id, p }; return p;
+}
+$('loadBtn').onclick = () => loadModel().catch(() => {});
+$('model').onchange = () => { if (loadedId && loadedId !== $('model').value) setModelStatus('Press “Load model” or just record: the new model loads automatically.'); };
+
+/* recording */
+let rec = null, chunks = [], t0 = 0, tick = null;
+async function toggleRec() {
+  if (rec && rec.state === 'recording') { rec.stop(); return; }
+  let stream; try { stream = await startMic(); } catch (e) { $('asrStatus').textContent = 'Microphone not available.'; $('asrStatus').classList.add('err'); return; }
+  chunks = []; rec = new MediaRecorder(stream);
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => {
+    clearInterval(tick); $('recBtn').classList.remove('on'); $('recLbl').textContent = 'Record';
+    const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+    await handleBlob(blob);
+  };
+  rec.start(); t0 = performance.now(); $('recBtn').classList.add('on'); $('recLbl').textContent = 'Stop'; lightPipe('in');
+  tick = setInterval(() => { const s = (performance.now() - t0) / 1000; $('timer').textContent = s.toFixed(1) + ' s'; if (s >= MAXREC) rec.stop(); }, 100);
+  loadModel().catch(() => {}); // start loading in parallel
+}
+$('recBtn').onclick = toggleRec;
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.repeat) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if (['INPUT', 'SELECT', 'TEXTAREA', 'AUDIO'].includes(tag)) return;
+  e.preventDefault(); toggleRec();
+});
+$('file').onchange = async (e) => { const f = e.target.files[0]; if (f) { lightPipe('in'); await handleBlob(f); } e.target.value = ''; };
+
+/* replay through the spectrogram */
+let elemSource = null;
+$('player').addEventListener('play', async () => {
+  await ensureAudio();
+  if (!elemSource) { elemSource = actx.createMediaElementSource($('player')); elemSource.connect(analyser); elemSource.connect(actx.destination); }
+  $('specOverlay').style.display = 'none'; frozen = false; $('freezeBtn').disabled = false; $('freezeBtn').textContent = '❚❚ Freeze';
+  if (!running) { running = true; requestAnimationFrame(draw); }
+});
+
+async function decode16k(blob) {
+  const buf = await blob.arrayBuffer();
+  const tmp = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+  try {
+    const ab = await tmp.decodeAudioData(buf);
+    if (ab.numberOfChannels === 1) return ab.getChannelData(0).slice();
+    const out = new Float32Array(ab.length);
+    for (let c = 0; c < ab.numberOfChannels; c++) { const d = ab.getChannelData(c); for (let i = 0; i < d.length; i++) out[i] += d[i] / ab.numberOfChannels; }
+    return out;
+  } finally { tmp.close && tmp.close(); }
+}
+async function handleBlob(blob) {
+  const p = $('player'); if (p.src) URL.revokeObjectURL(p.src); p.src = URL.createObjectURL(blob); p.hidden = false;
+  try { lastAudio = await decode16k(blob); }
+  catch (e) { showErr('This audio format could not be read. Try a WAV or MP3 file.'); return; }
+  $('timer').textContent = (lastAudio.length / 16000).toFixed(1) + ' s';
+  await transcribe();
+}
+function showErr(t) { const s = $('asrStatus'); s.textContent = t; s.classList.add('err'); }
+async function transcribe() {
+  if (!lastAudio) return;
+  const s = $('asrStatus'); s.classList.remove('err');
+  const out = $('out'); out.classList.add('empty'); out.textContent = 'Listening…'; $('meta').textContent = '';
+  $('againBtn').disabled = true; $('speakBtn').disabled = true; lightPipe('asr');
+  try {
+    if (!asr || loadedId !== $('model').value) { s.textContent = 'Waiting for the model…'; await loadModel(); }
+    s.textContent = 'Recognising…';
+    const lang = $('lang').value, task = $('task').value;
+    const opts = { task, chunk_length_s: 30, stride_length_s: 5 };
+    if (lang) opts.language = lang;
+    const a = performance.now();
+    const r = await asr(lastAudio, opts);
+    const secs = (performance.now() - a) / 1000;
+    lastText = (Array.isArray(r) ? r.map((x) => x.text).join(' ') : r.text || '').trim();
+    out.classList.toggle('empty', !lastText); out.textContent = lastText || '(nothing recognised: try speaking louder or closer)';
+    const dur = lastAudio.length / 16000;
+    $('meta').innerHTML = `<span>⏱ ${dur.toFixed(1)} s of audio in ${secs.toFixed(1)} s</span><span>🧠 ${$('model').selectedOptions[0].textContent.split('·')[0].trim()}</span><span>${task === 'translate' ? '🌐 translated to English' : '✍ transcribed'}</span>`;
+    s.textContent = ''; $('speakBtn').disabled = !lastText; lightPipe(task === 'translate' ? 'mt' : 'asr-done');
+  } catch (e) {
+    console.error(e); out.textContent = 'The words will appear here.';
+    if ($('modelStatus').classList.contains('err')) { s.textContent = 'No model, no words: see the message above.'; s.classList.add('err'); } else showErr('Something went wrong while recognising. Try again or pick a smaller model.');
+    lightPipe(null);
+  } finally { $('againBtn').disabled = !lastAudio; }
+}
+$('againBtn').onclick = transcribe;
+
+/* read aloud */
+function guessLang() {
+  if ($('task').value === 'translate') return 'en';
+  if ($('lang').value) return $('lang').value === 'german' ? 'de' : 'en';
+  return /[äöüß]|\b(und|ich|nicht|der|die|das|ist|wir|ein|eine)\b/i.test(lastText) ? 'de' : 'en';
+}
+$('speakBtn').onclick = () => {
+  if (!('speechSynthesis' in window) || !lastText) return;
+  speechSynthesis.cancel();
+  const l = guessLang(), u = new SpeechSynthesisUtterance(lastText);
+  u.lang = l === 'de' ? 'de-DE' : 'en-GB';
+  const v = speechSynthesis.getVoices().find((x) => x.lang && x.lang.toLowerCase().startsWith(l)); if (v) u.voice = v;
+  u.rate = 0.95; u.onstart = () => lightPipe('tts'); u.onend = () => lightPipe('all');
+  speechSynthesis.speak(u);
+};
+if ('speechSynthesis' in window) speechSynthesis.getVoices();
+
+/* pipeline lights */
+function lightPipe(stage) {
+  const order = ['in', 'asr', 'mt', 'tts'], trans = $('task').value === 'translate';
+  const map = { in: 0, asr: 1, 'asr-done': 1.5, mt: 2.5, tts: 3, all: 4 };
+  const at = stage == null ? -1 : map[stage];
+  document.querySelectorAll('.st').forEach((el, i) => {
+    el.classList.remove('on', 'done', 'skip');
+    if (order[i] === 'mt' && !trans) { el.classList.add('skip'); return; }
+    if (at < 0) return;
+    if (i < at) el.classList.add('done'); else if (i === Math.floor(at) && at % 1 === 0) el.classList.add('on');
+  });
+}
+$('task').onchange = () => lightPipe(null);
+lightPipe(null);
+
+/* challenge cards */
+const PROMPTS = [
+  ['Warm-up', 'German, clearly', 'Die Prüfung ist am vierzehnten Dezember.', 'german'],
+  ['Tongue twister', 'German, fast', 'Fischers Fritz fischt frische Fische.', 'german'],
+  ['Numbers', 'English', 'The meeting moved from 9:15 to 10:45 on the 3rd of May.', 'english'],
+  ['Dialect', 'Your own dialect', 'Say anything in your home dialect: Platt, Kölsch, Bairisch, Schwäbisch…', 'german'],
+  ['Accent', 'English, with any accent', 'I would like a table for two by the window, please.', 'english'],
+  ['Speed', 'As fast as you can', 'Any sentence, twice as fast as normal.', ''],
+  ['Whisper', 'Very quietly', 'Whisper a sentence from far away.', ''],
+  ['Chaos', 'With background noise', 'Everyone chats while one person speaks.', ''],
+  ['Mix', 'Switch languages', 'Ich gehe heute Abend mit friends to the cinema.', ''],
+  ['Translate', 'German → English', 'Set the task to “Translate → English”, then say: Ich habe meinen Regenschirm im Zug vergessen.', 'german'],
+];
+const box = $('prompts');
+PROMPTS.forEach(([k, how, text, lang], i) => {
+  const b = document.createElement('button'); b.className = 'pc'; b.innerHTML = `<div class="k">${i + 1} · ${k}</div><div class="t">${how}</div>`;
+  b.onclick = () => {
+    document.querySelectorAll('.pc').forEach((x) => x.classList.remove('sel')); b.classList.add('sel');
+    $('lang').value = lang; if (k === 'Translate') { $('task').value = 'translate'; } else if ($('task').value === 'translate') { $('task').value = 'transcribe'; }
+    lightPipe(null);
+    const big = $('big'); big.style.display = 'block'; big.innerHTML = `<small>${k} · ${how}</small>${text}`;
+  };
+  box.appendChild(b);
+});
+</script>
+</body>
+</html>
